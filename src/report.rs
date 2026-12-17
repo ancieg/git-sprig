@@ -115,8 +115,8 @@ pub fn plural(count: usize, noun: &str) -> String {
     }
 }
 
-/// A value in single quotes, the way git quotes paths and names. Control
-/// characters are escaped, so a crafted name cannot drive the terminal.
+/// A value in single quotes, the way git quotes paths and names. Characters
+/// that could drive the terminal or obscure the quoting are escaped.
 pub struct Quoted<T>(T);
 
 pub fn quoted<T: fmt::Display>(value: T) -> Quoted<T> {
@@ -133,13 +133,16 @@ impl<T: fmt::Display> fmt::Display for Quoted<T> {
     }
 }
 
-/// A [`fmt::Write`] that escapes control characters as it forwards to another.
+/// A [`fmt::Write`] that escapes unsafe display characters as it forwards to another.
 struct Escaping<'a, 'b>(&'a mut fmt::Formatter<'b>);
 
 impl fmt::Write for Escaping<'_, '_> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
         for c in text.chars() {
-            if c.is_control() {
+            if c.is_control()
+                || is_format_character(c)
+                || matches!(c, '\'' | '\\' | '\u{2028}' | '\u{2029}')
+            {
                 write!(self.0, "{}", c.escape_default())?;
             } else {
                 self.0.write_char(c)?;
@@ -147,6 +150,33 @@ impl fmt::Write for Escaping<'_, '_> {
         }
         Ok(())
     }
+}
+
+fn is_format_character(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00ad}'
+            | '\u{0600}'..='\u{0605}'
+            | '\u{061c}'
+            | '\u{06dd}'
+            | '\u{070f}'
+            | '\u{0890}'..='\u{0891}'
+            | '\u{08e2}'
+            | '\u{180e}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{206f}'
+            | '\u{feff}'
+            | '\u{fff9}'..='\u{fffb}'
+            | '\u{110bd}'
+            | '\u{110cd}'
+            | '\u{13430}'..='\u{1343f}'
+            | '\u{1bca0}'..='\u{1bca3}'
+            | '\u{1d173}'..='\u{1d17a}'
+            | '\u{e0001}'
+            | '\u{e0020}'..='\u{e007f}'
+    )
 }
 
 /// What git-sprig was trying to do, then what finally went wrong.  Causes
@@ -294,8 +324,18 @@ mod tests {
     }
 
     #[test]
-    fn quoting_escapes_control_characters() {
+    fn quoting_neutralizes_terminal_and_quote_characters() {
         assert_eq!(quoted("vendor/lib foo").to_string(), "'vendor/lib foo'");
+        assert_eq!(quoted("модуль/путь").to_string(), "'модуль/путь'");
         assert_eq!(quoted("a\u{1b}[31mb\n").to_string(), "'a\\u{1b}[31mb\\n'");
+        assert_eq!(
+            quoted("a\u{202e}b\u{2066}c").to_string(),
+            "'a\\u{202e}b\\u{2066}c'"
+        );
+        assert_eq!(quoted("a'b\\c").to_string(), "'a\\'b\\\\c'");
+        assert_eq!(
+            quoted("a\u{00ad}\u{2028}b").to_string(),
+            "'a\\u{ad}\\u{2028}b'"
+        );
     }
 }

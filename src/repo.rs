@@ -21,7 +21,7 @@
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow};
-use gix::{ObjectId, Repository, ThreadSafeRepository, Url};
+use gix::{ObjectId, Repository, Url};
 
 use crate::{fs, report};
 
@@ -42,18 +42,13 @@ pub fn discover(at: &Path, overrides: &[String]) -> Result<Repository> {
 /// `GIT_WORK_TREE` if they are set, as `git --git-dir` and `git --work-tree`
 /// set them, and upwards from the current directory otherwise.
 pub fn discover_superproject(overrides: &[String]) -> Result<Repository> {
-    let options = gix::open::Options::default().cli_overrides(overrides.iter().map(String::as_str));
     map_discover_error(
         Path::new("."),
-        ThreadSafeRepository::discover_with_environment_overrides_opts(
+        gix::discover_with_environment_overrides_opts(
             ".",
             gix::discover::upwards::Options::default(),
-            gix::sec::trust::Mapping {
-                full: options.clone(),
-                reduced: options,
-            },
-        )
-        .map(Into::into),
+            gix::open::Options::default().cli_overrides(overrides.iter().map(String::as_str)),
+        ),
     )
 }
 

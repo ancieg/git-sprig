@@ -80,6 +80,31 @@ pub fn ensure_real_dirs(base: &Path, relative: &TreePath) -> Result<()> {
     Ok(())
 }
 
+/// Fail if an existing ancestor of `relative` below `base` is not a real
+/// directory. Missing ancestors and the destination itself need not exist.
+pub fn ensure_real_ancestors(base: &Path, relative: &TreePath) -> Result<()> {
+    let mut path = base.to_owned();
+    let Some(parent) = relative.as_path().parent() else {
+        return Ok(());
+    };
+    for component in parent.components() {
+        path.push(component);
+        match fs::symlink_metadata(&path) {
+            Ok(meta) if meta.is_dir() => {}
+            Ok(_) => bail!(
+                "{} is not a directory, refusing to write below it",
+                report::quoted(path.display())
+            ),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(err) => {
+                return Err(err)
+                    .with_context(|| format!("cannot inspect {}", report::quoted(path.display())));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Whether `path` is a directory with a `.git` of its own.
 pub fn is_checkout(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir())
@@ -164,5 +189,26 @@ mod tests {
         assert!(ensure_real_dirs(base.path(), &tree_path(&["link", "b"])).is_err());
         assert!(ensure_real_dirs(base.path(), &tree_path(&["file"])).is_err());
         assert!(ensure_real_dirs(base.path(), &tree_path(&["a", "missing"])).is_err());
+    }
+
+    #[test]
+    fn real_ancestors_allow_new_and_replaceable_destinations() {
+        let base = tempfile::tempdir().unwrap();
+        fs::create_dir_all(base.path().join("a/b")).unwrap();
+        std::os::unix::fs::symlink(base.path().join("a"), base.path().join("link")).unwrap();
+        fs::write(base.path().join("file"), "").unwrap();
+
+        for path in [
+            tree_path(&["a", "b"]),
+            tree_path(&["a", "missing"]),
+            tree_path(&["new", "child"]),
+            tree_path(&["link"]),
+            tree_path(&["file"]),
+        ] {
+            assert!(ensure_real_ancestors(base.path(), &path).is_ok());
+        }
+        for path in [tree_path(&["link", "b"]), tree_path(&["file", "child"])] {
+            assert!(ensure_real_ancestors(base.path(), &path).is_err());
+        }
     }
 }

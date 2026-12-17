@@ -426,6 +426,7 @@ fn run_job(
 
     let (snapshot, target) = match &job.place {
         Place::TopLevel => {
+            fs::ensure_real_ancestors(root, path).with_context(cannot_write)?;
             let snapshot = Snapshot::new(destination, cancel)?;
             let target = snapshot.path().to_owned();
             (Some(snapshot), target)

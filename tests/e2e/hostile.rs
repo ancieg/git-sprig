@@ -94,6 +94,70 @@ fn hostile_tree_entries_are_refused() {
     }
 }
 
+#[test]
+fn top_level_submodule_cannot_escape_through_a_work_tree_symlink() {
+    let root = tempfile::tempdir().unwrap();
+    let child = root.path().join("child");
+    init_repo(&child);
+    write(&child, "hello.txt", "attacker-controlled\n");
+    let commit = commit_all(&child, "child");
+
+    let sup = root.path().join("super");
+    init_repo(&sup);
+    write(
+        &sup,
+        ".gitmodules",
+        &format!(
+            "[submodule \"hooks\"]\n\tpath = vendor/hooks\n\turl = {}\n",
+            child.display()
+        ),
+    );
+    git(&sup, &["add", ".gitmodules"]);
+    git(
+        &sup,
+        &[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            &format!("160000,{commit},vendor/hooks"),
+        ],
+    );
+    git(&sup, &["commit", "-q", "-m", "pin hooks"]);
+    git(&sup, &["branch", "evil"]);
+    assert!(git(&sup, &["ls-tree", "evil", "vendor/hooks"]).starts_with("160000 commit "));
+
+    git(&sup, &["update-index", "--force-remove", "vendor/hooks"]);
+    std::fs::remove_file(sup.join(".gitmodules")).unwrap();
+    symlink(&sup, "vendor", ".git");
+    commit_all(&sup, "replace the mount parent with a symlink");
+
+    let clone = root.path().join("clone");
+    git(
+        root.path(),
+        &["clone", "-q", sup.to_str().unwrap(), "clone"],
+    );
+    write(&clone, ".git/hooks/keep", "untouched\n");
+    assert!(git(&clone, &["ls-tree", "origin/evil", "vendor/hooks"]).starts_with("160000 commit "));
+
+    for extra in [
+        &["-b", "origin/evil"][..],
+        &["-b", "origin/evil", "--force"][..],
+    ] {
+        let run = plant(&clone, &clone, extra);
+        run.assert_failed()
+            .assert_says("is not a directory, refusing to write below it");
+        assert_eq!(read(&clone.join(".git/hooks/keep")), "untouched\n");
+        assert!(!clone.join(".git/hooks/hello.txt").exists());
+        assert!(
+            std::fs::symlink_metadata(clone.join("vendor"))
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(leftovers(&clone.join(".git")), Vec::<String>::new());
+    }
+}
+
 /// A directory `a` holding a submodule, then a symlink also named `a`: without
 /// the duplicate check the submodule would be written through the symlink.
 #[test]

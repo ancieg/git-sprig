@@ -530,6 +530,32 @@ fn refuses_to_replace_a_submodule_checkout_without_force() {
 }
 
 #[test]
+fn refuses_to_replace_a_submodule_holding_a_checkout_without_force() {
+    let fx = Fixture::new();
+    let sup = fx.superproject();
+    let clone = fx.path("clone");
+    git(
+        fx.root.path(),
+        &["clone", "-q", sup.to_str().unwrap(), "clone"],
+    );
+    let nested = clone.join("vendor/child/projects/other");
+    init_repo(&nested);
+    write(&nested, "wip.txt", "uncommitted\n");
+
+    let run = plant(&clone, &clone, &[]);
+    run.assert_failed()
+        .assert_says("holds the git checkout")
+        .assert_says("projects/other")
+        .assert_says("--force");
+    assert_eq!(read(&nested.join("wip.txt")), "uncommitted\n");
+    assert_eq!(leftovers(&clone.join("vendor/child")), Vec::<String>::new());
+
+    plant(&clone, &clone, &["--force"]).assert_ok();
+    assert_eq!(read(&clone.join("vendor/child/hello.txt")), "child\n");
+    assert!(!nested.exists());
+}
+
+#[test]
 fn parallel_jobs_produce_the_same_tree() {
     let fx = Fixture::new();
     let sup = fx.superproject();

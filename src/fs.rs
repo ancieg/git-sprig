@@ -105,12 +105,6 @@ pub fn ensure_real_ancestors(base: &Path, relative: &TreePath) -> Result<()> {
     Ok(())
 }
 
-/// Whether `path` is a directory with a `.git` of its own.
-pub fn is_checkout(path: &Path) -> bool {
-    fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir())
-        && fs::symlink_metadata(path.join(".git")).is_ok()
-}
-
 /// The shallowest directory at or below `path` with a `.git` of its own, if
 /// any. A symlink is not followed, since replacing it leaves its target alone.
 pub fn find_checkout(path: &Path) -> Result<Option<PathBuf>> {

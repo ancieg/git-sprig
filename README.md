@@ -207,10 +207,10 @@ $ git -c http.proxy=http://proxy.example.com:3128 sprig
   Without a positional repository, only submodule folders are replaced; the
   project's own files are never touched, except the index and `.gitmodules`
   when you pass `--stage`.
-- **Existing checkouts are protected.** If a submodule folder is a real git
-  checkout with its own `.git`, or a root destination is one, has one anywhere
-  inside it or holds the local source repository, git-sprig stops before
-  changing anything, so you can't lose work by accident. Pass `--force` to
+- **Existing checkouts are protected.** If a destination is a real git checkout
+  with its own `.git` or has one anywhere inside it, git-sprig stops before
+  changing anything, so you can't lose work by accident. A root destination is
+  also protected when it holds the local source repository. Pass `--force` to
   replace it anyway.
 - **Nothing is left half-done.** A destination is swapped in only after its
   complete tree has been prepared. In direct mode this includes all requested

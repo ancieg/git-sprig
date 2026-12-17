@@ -25,21 +25,10 @@ use gix::Repository;
 
 use crate::{fs, report, submodule::plan::Planned};
 
-/// Replacing a submodule checkout discards whatever work is in it.
+/// Replacing a submodule destination discards whatever checkout it holds.
 pub fn refuse_checkouts(planned: &[Planned]) -> Result<()> {
-    let checkouts: Vec<String> = planned
-        .iter()
-        .filter(|planned| fs::is_checkout(&planned.destination))
-        .map(|planned| report::quoted(planned.destination.display()).to_string())
-        .collect();
-    if !checkouts.is_empty() {
-        bail!(
-            "refusing to replace {} submodule checkout(s) with a .git of their own: {}\n\
-             Replacing them discards any uncommitted or unpushed work in them; \
-             pass --force to do it anyway.",
-            checkouts.len(),
-            checkouts.join(", ")
-        );
+    for planned in planned {
+        refuse_holding_checkouts(&planned.destination)?;
     }
     Ok(())
 }
